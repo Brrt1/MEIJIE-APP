@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disco Hearts</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      color: #fff4fb;
+      font-family: system-ui, sans-serif;
+      background: radial-gradient(ellipse at top, #48224e, #160d24 70%);
+    }
+
+    main {
+      width: min(760px, 100%);
+      padding: 20px;
+      border: 1px solid #89517f;
+      border-radius: 20px;
+      background: #241432;
+      box-shadow: 0 20px 70px #080510aa;
+    }
+
+    header { margin-bottom: 14px; }
+    .eyebrow {
+      margin: 0 0 5px;
+      color: #ff9fce;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; font-size: clamp(26px, 6vw, 38px); }
+    header p:last-child { color: #d3bdd9; font-size: 14px; }
+
+    .screen {
+      position: relative;
+      overflow: hidden;
+      border: 2px solid #aa6b9b;
+      border-radius: 12px;
+      background: #25173a;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+    }
+
+    #prompt {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: calc(100% - 20px);
+      padding: 9px 13px;
+      border: 1px solid #f79bce;
+      border-radius: 30px;
+      background: #32153ee8;
+      color: white;
+      font-size: 12px;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    #prompt[hidden] { display: none; }
+    #prompt strong { color: #ffacd3; }
+    #status { min-height: 24px; margin: 12px 2px 6px; color: #f5d6e8; }
+    #status strong { color: #ff9fce; }
+    .help { margin: 0 2px; color: #b6a2c2; font-size: 12px; }
+
+    @media (max-width: 520px) {
+      main { padding: 13px; }
+      #status { font-size: 14px; }
+      .help { line-height: 1.7; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">A tiny pixel-art love story</p>
+      <h1>Disco Hearts 💖</h1>
+      <p>Hit the dance floor, meet someone, and make their heart go boom!</p>
+    </header>
+
+    <section class="screen" aria-label="Disco Hearts game">
+      <canvas id="game" width="640" height="360"></canvas>
+      <div id="prompt" hidden></div>
+    </section>
+
+    <p id="status" aria-live="polite">Find a dance buddy and get those hearts racing.</p>
+    <p class="help">Move: <strong>WASD</strong> or <strong>arrow keys</strong> · Dance: <strong>E</strong> or <strong>Space</strong> · Restart: <strong>R</strong></p>
+  </main>
+
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+    const prompt = document.querySelector("#prompt");
+    const status = document.querySelector("#status");
+    const keys = new Set();
+
+    const player = { x: 320, y: 272, color: "#58ded5", hair: "#39254d", dance: 0 };
+    const buddies = [
+      { name: "Peach", x: 175, y: 250, color: "#ff81b7", hair: "#81395f", love: 0, loved: false },
+      { name: "Mochi", x: 465, y: 240, color: "#c5a1ff", hair: "#513d83", love: 0, loved: false },
+      { name: "Disco Dan", x: 370, y: 215, color: "#ffd465", hair: "#824724", love: 0, loved: false }
+    ];
+
+    let time = 0;
+    let dancingWith = null;
+    let danceTimer = 0;
+    let hearts = [];
+
+    function box(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), w, h);
+    }
+
+    function label(value, x, y, color, size = 10) {
+      ctx.font = `bold ${size}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = color;
+      ctx.fillText(value, x, y);
+    }
+
+    function drawRoom() {
+      box(0, 0, 640, 360, "#28173e");
+      box(0, 0, 640, 185, "#29183e");
+
+      // Colorful lights on the back wall.
+      for (let i = 0; i < 9; i++) {
+        const x = 45 + i * 70;
+        box(x, 35, 3, 92, "#563361");
+        box(x - 9, 127, 21, 5, i % 2 ? "#65dfe2" : "#f25cbe");
+        box(x - 4, 117, 11, 6, "#ffe4f4");
+      }
+      box(0, 157, 640, 3, "#f25cbe");
+
+      // Disco ball.
+      box(317, 0, 6, 32, "#a17aae");
+      box(296, 32, 48, 34, "#e5d6eb");
+      box(301, 38, 11, 8, "#fff5ff");
+      box(317, 38, 10, 8, "#9d83aa");
+      box(332, 38, 8, 8, "#fff5ff");
+      box(301, 51, 10, 8, "#b49bbd");
+      box(317, 51, 10, 8, "#fff5ff");
+      box(332, 51, 8, 8, "#b49bbd");
+
+      // Sweeping disco lights.
+      const beam = 320 + Math.sin(time) * 130;
+      ctx.globalAlpha = 0.13;
+      ctx.fillStyle = "#ff79cf";
+      ctx.beginPath();
+      ctx.moveTo(310, 70);
+      ctx.lineTo(beam - 80, 190);
+      ctx.lineTo(beam + 20, 190);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#63deea";
+      ctx.beginPath();
+      ctx.moveTo(330, 70);
+      ctx.lineTo(beam + 80, 190);
+      ctx.lineTo(beam + 190, 190);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Checkerboard dance floor.
+      box(0, 185, 640, 175, "#321c48");
+      for (let row = 0; row < 5; row++) {
+        const y = 185 + row * 35;
+        const cell = 80 + row * 13;
+        for (let x = -cell; x < 640; x += cell) {
+          if ((Math.floor(x / cell) + row) % 2 === 0) {
+            box(x, y, cell / 2, 17, "#492658");
+            box(x + cell / 2, y + 17, cell / 2, 18, "#492658");
+          }
+        }
+        box(0, y, 640, 1, "#67326d");
+      }
+      box(0, 357, 640, 3, "#ed66b6");
+    }
+
+    function drawPerson(person, isPlayer = false) {
+      const bounce = Math.sin(time * (isPlayer && player.dance ? 16 : 4) + person.x) *
+        (isPlayer && player.dance ? 4 : 1);
+      const x = Math.round(person.x);
+      const y = Math.round(person.y + bounce);
+
+      // Shadow, shoes, legs, and outfit.
+      box(x - 10, y + 15, 20, 4, "#1a102a");
+      box(x - 7, y + 10, 5, 7, "#f4d0d5");
+      box(x + 2, y + 10, 5, 7, "#f4d0d5");
+      box(x - 9, y + 15, 8, 3, "#21142d");
+      box(x + 1, y + 15, 8, 3, "#21142d");
+      box(x - 8, y - 4, 16, 15, person.color);
+      box(x - 12, y - 3, 4, 11, person.color);
+      box(x + 8, y - 3, 4, 11, person.color);
+      box(x - 13, y + 6, 4, 4, "#f4d0d5");
+      box(x + 9, y + 6, 4, 4, "#f4d0d5");
+      box(x - 6, y + 9, 12, 3, "#fff1f7");
+
+      // Face and hair.
+      box(x - 7, y - 17, 14, 14, "#f4d0d5");
+      box(x - 9, y - 19, 18, 7, person.hair);
+      box(x - 9, y - 15, 3, 7, person.hair);
+      box(x - 4, y - 11, 2, 2, "#3a2543");
+      box(x + 3, y - 11, 2, 2, "#3a2543");
+      box(x - 2, y - 7, 4, 1, "#b64c72");
+
+      if (person.loved) label("♥", x, y - 25, "#ff68ad", 16);
+      label(isPlayer ? "YOU" : person.name, x, y + 29, isPlayer ? "#9afaf1" : "#fff3fa", 9);
+    }
+
+    function nearestBuddy() {
+      let nearest = null;
+      let distance = 52;
+      for (const buddy of buddies) {
+        if (buddy.loved) continue;
+        const d = Math.hypot(buddy.x - player.x, buddy.y - player.y);
+        if (d < distance) {
+          nearest = buddy;
+          distance = d;
+        }
+      }
+      return nearest;
+    }
+
+    function startDance() {
+      if (dancingWith) return;
+      dancingWith = nearestBuddy();
+      if (!dancingWith) {
+        status.textContent = "Get a little closer to someone to ask them to dance!";
+        return;
+      }
+
+      danceTimer = 1.2;
+      player.dance = 1;
+      status.innerHTML = `You and <strong>${dancingWith.name}</strong> are tearing up the dance floor!`;
+
+      for (let i = 0; i < 5; i++) {
+        hearts.push({
+          x: dancingWith.x + (Math.random() - 0.5) * 30,
+          y: dancingWith.y - 20,
+          born: time + i * 0.12
+        });
+      }
+    }
+
+    function finishDance() {
+      const buddy = dancingWith;
+      buddy.love = Math.min(100, buddy.love + 35);
+      buddy.loved = buddy.love >= 100;
+      dancingWith = null;
+      player.dance = 0;
+
+      if (buddy.loved) {
+        status.innerHTML = `<strong>${buddy.name} fell in love with you!</strong> You are the star of the disco!`;
+      } else {
+        status.innerHTML = `<strong>${buddy.name}</strong> is catching feelings! Dance together a little more.`;
+      }
+    }
+
+    function draw() {
+      drawRoom();
+
+      for (const buddy of buddies) {
+        drawPerson(buddy);
+        box(buddy.x - 19, buddy.y + 35, 38, 5, "#20132d");
+        box(buddy.x - 18, buddy.y + 36, Math.round(36 * buddy.love / 100), 3, "#ff79b7");
+        if (buddy.love > 0) {
+          label(buddy.loved ? "IN LOVE!" : `${buddy.love}%`, buddy.x, buddy.y + 52, "#ffb6d7", 8);
+        }
+      }
+
+      drawPerson(player, true);
+
+      for (const heart of hearts) {
+        const age = time - heart.born;
+        if (age < 2) {
+          ctx.globalAlpha = 1 - age / 2;
+          label("♥", heart.x, heart.y - age * 20, "#ffacd3", 15);
+          ctx.globalAlpha = 1;
+        }
+      }
+      hearts = hearts.filter(heart => time - heart.born < 2);
+
+      box(12, 12, 132, 22, "#1b1028");
+      label("♪  DISCO FEVER  ♪", 78, 27, "#ffd2ec", 10);
+
+      const lovedCount = buddies.filter(buddy => buddy.loved).length;
+      box(520, 12, 108, 22, "#1b1028");
+      label(`♥ ${lovedCount} / 3 CRUSHES`, 574, 27, "#ffacd3", 9);
+
+      const buddy = nearestBuddy();
+      if (dancingWith) {
+        prompt.hidden = false;
+        prompt.innerHTML = `♪ Dancing with <strong>${dancingWith.name}</strong> ♪`;
+      } else if (buddy) {
+        prompt.hidden = false;
+        prompt.innerHTML = `Press <strong>E</strong> or <strong>SPACE</strong> to dance with ${buddy.name}`;
+      } else {
+        prompt.hidden = true;
+      }
+    }
+
+    function reset() {
+      player.x = 320;
+      player.y = 272;
+      player.dance = 0;
+      for (const buddy of buddies) {
+        buddy.love = 0;
+        buddy.loved = false;
+      }
+      dancingWith = null;
+      hearts = [];
+      status.textContent = "Find a dance buddy and get those hearts racing.";
+    }
+
+    let lastFrame = 0;
+    function frame(now) {
+      const dt = Math.min((now - lastFrame) / 1000 || 0, 0.04);
+      lastFrame = now;
+      time += dt * 3;
+
+      if (dancingWith) {
+        danceTimer -= dt;
+        if (danceTimer <= 0) finishDance();
+      } else {
+        let dx = 0, dy = 0;
+        if (keys.has("arrowleft") || keys.has("a")) dx--;
+        if (keys.has("arrowright") || keys.has("d")) dx++;
+        if (keys.has("arrowup") || keys.has("w")) dy--;
+        if (keys.has("arrowdown") || keys.has("s")) dy++;
+
+        if (dx || dy) {
+          const length = Math.hypot(dx, dy);
+          player.x += dx / length * 110 * dt;
+          player.y += dy / length * 110 * dt;
+        }
+        player.x = Math.max(20, Math.min(620, player.x));
+        player.y = Math.max(215, Math.min(330, player.y));
+      }
+
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    window.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+        event.preventDefault();
+      }
+      keys.add(key);
+      if (key === "e" || key === " ") startDance();
+      if (key === "r") reset();
+    });
+
+    window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+    window.addEventListener("blur", () => keys.clear());
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
